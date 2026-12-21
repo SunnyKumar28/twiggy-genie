@@ -1,0 +1,29 @@
+import { test, expect } from '@playwright/test';
+
+test('customer signs up, changes quantity, declines, confirms and sees live order updates', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Email').fill('browser@example.com');
+  await page.getByLabel('Password').fill('browser-test-password');
+  await page.getByLabel('Delivery address').fill('Bengaluru city centre');
+  await page.getByLabel('Default budget').fill('1500');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message Genie' });
+  async function send(text: string) {
+    await composer.fill(text);
+    await composer.press('Enter');
+    await expect(page.getByRole('status')).toHaveCount(0);
+  }
+  await send('masala dosa');
+  await expect(page.getByRole('heading', { name: 'Order preview' })).toBeVisible();
+  await send('make it two');
+  await expect(page.locator('.checkout')).toContainText('2 ×');
+  await page.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(page.getByText('Approval declined.')).toBeVisible();
+  await page.getByRole('button', { name: 'Review order' }).click();
+  await page.getByRole('button', { name: 'Yes, confirm' }).click();
+  await expect(page.locator('.tracking')).toContainText('Order placed');
+  await expect(page.locator('.tracking')).toContainText('Accepted', { timeout: 14_000 });
+  await expect(page.locator('aside')).toContainText('Your cart is empty.');
+});
