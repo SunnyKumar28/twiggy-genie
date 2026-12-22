@@ -35,6 +35,43 @@ async function user(changes: Record<string, unknown> = {}) {
   assert.equal(response.status, 200);
   return connectMcp(base + '/mcp', (await response.json()).token);
 }
+test('Genie shows only spicy chicken and explains when the saved diet rules it out', async () => {
+  for (const diet of ['nonveg', 'veg']) {
+    const minted = await fetch(base + '/api/eval/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ diet, allergens: [], city: 'Bengaluru', budget: 500 }),
+    });
+    assert.equal(minted.status, 200);
+    const { token } = await minted.json();
+    const reply = await fetch(base + '/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ text: 'some chicken dish spicy' }),
+    });
+    assert.equal(reply.status, 200);
+    const events = (await reply.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert(!events.some((event) => event.event === 'preview' || event.event === 'order'));
+    const choices = events.find((event) => event.event === 'choices')?.data;
+    if (diet === 'veg') {
+      assert.equal(choices, undefined);
+      assert(
+        events.some((event) => event.event === 'text' && /couldn’t find.*chicken/i.test(event.data)),
+      );
+    } else {
+      assert(choices?.length);
+      for (const dish of choices) {
+        assert.match(dish.name, /\bchicken\b/i);
+        assert.equal(dish.veg_type, 'nonveg');
+        assert(dish.spice_level >= 4);
+      }
+    }
+  }
+});
+
 test('live HTTP discovery, typed results, order isolation, atomic checkout and durable simulator', async () => {
   const first = await user();
   const second = await user();

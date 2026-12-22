@@ -44,3 +44,45 @@ test('a spicy request does not become a restaurant-name search', async (t) => {
   assert.equal(result.search?.min_spice, 4);
   assert.deepEqual(result.limits, { diet: 'veg', allergens: ['peanut'], max_total: 300, max_eta: 30 });
 });
+
+test('explicit chicken survives a model plan that drops or substitutes the food', async (t) => {
+  const originalKey = process.env.LLM_API_KEY;
+  process.env.LLM_API_KEY = 'mock-test-key';
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.LLM_API_KEY;
+    else process.env.LLM_API_KEY = originalKey;
+  });
+
+  let modelDish: string | undefined;
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      choices: [
+        {
+          message: {
+            tool_calls: [
+              {
+                function: {
+                  arguments: JSON.stringify({
+                    action: 'add',
+                    search: { dish: modelDish, min_spice: 2 },
+                  }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  );
+
+  for (modelDish of [undefined, 'masala dosa']) {
+    const intent = await understand('some chicken dish spicy', '', () => {});
+    assert.equal(intent.action, 'find');
+    assert.equal(intent.search?.dish, 'chicken');
+    assert.equal(intent.search?.min_spice, 4);
+  }
+
+  const exact = await understand('order Chettinad Chicken', '', () => {});
+  assert.equal(exact.action, 'add');
+  assert.equal(exact.search?.dish, 'chettinad chicken');
+});

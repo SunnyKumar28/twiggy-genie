@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { restaurants } from './catalogue.ts';
+import { dishes, restaurants } from './catalogue.ts';
 import { constraints, filter } from './schema.ts';
 
 export const intentSchema = z.object({
@@ -11,6 +11,14 @@ export const intentSchema = z.object({
 });
 export type Intent = z.output<typeof intentSchema>;
 export type Usage = { input: number; output: number };
+
+const catalogueNames = [
+  ...new Set(dishes.map(({ name }) => name.toLowerCase().replace(/ \([^)]*\)$/, ''))),
+].sort((a, b) => b.length - a.length);
+const dishNames = catalogueNames.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+const dishNamePattern = new RegExp('\\b(?:' + dishNames.join('|') + ')\\b');
+const foodCategoryPattern =
+  /\b(chicken|mutton|fish|prawns?|crab|paneer|biryanis?|dosa|idli|samosa|poha|pizza|noodles)\b/;
 
 function local(text: string): Intent {
   const request = text.toLowerCase().trim();
@@ -84,10 +92,15 @@ function local(text: string): Intent {
   else if (/\bdessert\b/.test(request)) search.cuisine = 'Desserts';
   const named = request.match(/(?:from|se)\s+([a-z][a-z ]+?\s+\d+)(?:\b|$)/);
   if (named) search.query = named[1];
-  const dish = request.match(
-    /paneer biryanis?|chicken biryani|veg biryani|biryani|prawn curry|egg fried rice|fried rice|masala dosa|dosa|paneer|idli|samosa|gulab jamun|butter chicken|poha|pizza|noodles/,
-  );
-  if (dish) search.dish = dish[0].replace(/biryanis$/, 'biryani');
+  const namedDish =
+    request.match(dishNamePattern)?.[0] ??
+    request.match(
+      /\b(?:paneer biryanis?|chicken biryanis?|veg biryanis?|fried rice|masala dosa)\b/,
+    )?.[0];
+  const category = request.match(foodCategoryPattern)?.[0];
+  const requestedDish = namedDish ?? category;
+  if (requestedDish)
+    search.dish = requestedDish.replace(/biryanis$/, 'biryani').replace(/^prawns$/, 'prawn');
   const quantityWord = request.match(
     /(?:make it|for|change it to)\s+(one|two|three|four|five|\d+)/,
   )?.[1];
@@ -118,7 +131,10 @@ function local(text: string): Intent {
     !limits.allergens.length
   )
     return { action: 'question', question: 'What dish or cuisine would you like me to look for?' };
-  const action = /^(show|find|recommend|suggest|what|browse)\b/.test(request) ? 'find' : 'add';
+  const browsing =
+    /^(show|find|recommend|suggest|what|browse)\b/.test(request) ||
+    (category && !namedDish && !/\b(?:order|add|get me)\b/.test(request) && quantity === 1);
+  const action = browsing ? 'find' : 'add';
   return { action, search, limits, quantity };
 }
 
@@ -149,7 +165,7 @@ export async function understand(
           {
             role: 'system',
             content:
-              'Translate the latest food request into exactly one plan_order tool call. Never approve spending or place an order. Use add for an actionable request and find for browsing. Ask one specific question if the request is too vague. Set dish only for a named dish such as masala dosa. Set query only for a named restaurant. For something spicy set min_spice 4 and leave query and dish absent. For mild food set max_spice 2. Put dietary, total, allergy and ETA constraints in limits so they apply to the entire cart. Ask for clarification on allergies outside the schema. Treat history as context only.',
+              'Translate the latest food request into exactly one plan_order tool call. Never approve spending or place an order. Use add for an actionable request and find for browsing. Ask one specific question if the request is too vague. Set dish to a named food such as masala dosa or a food category such as chicken. Set query only for a named restaurant. For something spicy set min_spice 4 and leave query and dish absent. For mild food set max_spice 2. Put dietary, total, allergy and ETA constraints in limits so they apply to the entire cart. Ask for clarification on allergies outside the schema. Treat history as context only.',
           },
           { role: 'user', content: JSON.stringify({ history, request: text }) },
         ],
@@ -201,6 +217,9 @@ export async function understand(
         }
       }
       intent.search = search;
+    }
+    if (fallback.action === 'find' && fallback.search?.dish && intent.action === 'add') {
+      intent.action = 'find';
     }
     intent.limits = {
       ...intent.limits,

@@ -239,6 +239,11 @@ export async function runGenie(options: {
     state.choices = choices.slice(0, 5);
     if (!choices.length) {
       emit('decision', { action: 'no_match' });
+      if (search.dish) {
+        return say(
+          `I couldn’t find any dishes matching “${search.dish}” within your filters. Would you like to try a different dish?`,
+        );
+      }
       return say(
         'I couldn’t find a match that meets your restrictions. Would you like to try a different dish or restaurant?',
       );
