@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { z } from 'zod';
 import type { Profile, cartResult, orderResult } from '../src/schema.ts';
+import { VoiceInput } from './VoiceInput.tsx';
 import './style.css';
 
 type Cart = z.output<typeof cartResult>;
@@ -115,6 +116,7 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [voiceActive, setVoiceActive] = useState(false);
   const [cart, setCart] = useState<Cart>();
   const [quote, setQuote] = useState<Cart>();
   const [pending, setPending] = useState(false);
@@ -126,6 +128,7 @@ function App() {
   const [order, setOrder] = useState<Order>();
   const [settings, setSettings] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
   useEffect(() => {
     api<{ profile: Profile }>('/api/profile')
@@ -179,7 +182,7 @@ function App() {
   }
   async function send(raw: string) {
     const text = raw.trim();
-    if (!text || inFlight.current) return;
+    if (!text || inFlight.current || voiceActive) return;
     inFlight.current = true;
     setBusy(true);
     setInput('');
@@ -463,12 +466,27 @@ function App() {
               }}
             >
               <input
+                ref={composer}
                 aria-label="Message Genie"
                 placeholder="Ask Genie for something to eat"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
               />
-              <button className="primary" disabled={busy || !input.trim()} aria-label="Send message">
+              <VoiceInput
+                disabled={busy}
+                onActive={setVoiceActive}
+                onTranscript={(text) => {
+                  setInput((previous) =>
+                    [previous.trim(), text].filter(Boolean).join(' ').slice(0, 1000),
+                  );
+                  composer.current?.focus();
+                }}
+              />
+              <button
+                className="primary"
+                disabled={busy || voiceActive || !input.trim()}
+                aria-label="Send message"
+              >
                 Send ↑
               </button>
             </form>

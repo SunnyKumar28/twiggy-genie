@@ -11,6 +11,7 @@ import { account, commerce, digest, Problem, token } from './commerce.ts';
 import { edit, evalProfile, filter, profile } from './schema.ts';
 import { serveMcp } from './mcp.ts';
 import { conversation, runGenie } from './genie.ts';
+import { transcribeVoice } from './voice.ts';
 
 export function makeApp(db: Database, mcpUrl: () => string, now = Date.now) {
   const app = express();
@@ -219,6 +220,18 @@ export function makeApp(db: Database, mcpUrl: () => string, now = Date.now) {
     }, 1500);
     res.on('close', () => clearInterval(timer));
   });
+  app.post(
+    '/api/voice/transcribe',
+    limit(12),
+    async (req, _res, next) => {
+      await owner(req);
+      next();
+    },
+    express.raw({ type: 'audio/*', limit: '3mb', inflate: false }),
+    async (req, res) => {
+      res.json({ text: await transcribeVoice(req.body, req.get('content-type') ?? '') });
+    },
+  );
   app.post('/api/chat', limit(90), async (req, res) => {
     const supplied = req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
     const evalSecret = process.env.EVAL_CHAT_SECRET;

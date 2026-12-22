@@ -170,6 +170,7 @@ h2 {
   background: #eff1e7;
 }
 .compose {
+  position: relative;
   display: flex;
   gap: 10px;
   border-top: 1px solid var(--border);
@@ -178,6 +179,29 @@ h2 {
 .compose input {
   flex: 1;
   min-width: 0;
+}
+.voice {
+  display: flex;
+}
+.voice-button {
+  background: #f5f7eb;
+  border: 1px solid #dfe5ce;
+  border-radius: 10px;
+  color: var(--green);
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.voice-status {
+  position: absolute;
+  bottom: 100%;
+  left: 14px;
+  right: 14px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  background: #eff1e7;
+  border: 1px solid #dfe5ce;
+  border-radius: 10px;
+  font-size: 14px;
 }
 input,
 select {
