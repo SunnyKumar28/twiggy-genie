@@ -6,7 +6,7 @@ export default defineConfig({
   webServer: {
     command: 'npm start',
     url: 'http://localhost:3100/health',
-    env: { PORT: '3100', LOCAL_DB: ':memory:', LLM_API_KEY: '' },
+    env: { PORT: '3100', LOCAL_DB: ':memory:', DATABASE_URL: '', LLM_API_KEY: '' },
     timeout: 30_000,
   },
 });

@@ -7,7 +7,7 @@ export interface Query {
 }
 
 export async function openDatabase(
-  url = process.env.DATABASE_URL,
+  url: string | null | undefined = process.env.DATABASE_URL,
   path = process.env.LOCAL_DB ?? '.local/db',
 ) {
   const migration = await readFile(new URL('../db/001.sql', import.meta.url), 'utf8');

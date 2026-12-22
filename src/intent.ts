@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { restaurants } from './catalogue.ts';
 import { constraints, filter } from './schema.ts';
 
 export const intentSchema = z.object({
@@ -148,7 +149,7 @@ export async function understand(
           {
             role: 'system',
             content:
-              'Translate the latest food request into exactly one plan_order tool call. Never approve spending or place an order. Use add for an actionable request and find for browsing. Ask one specific question if the request is too vague. Use literal searchable dish names, omit generic words like something. Use a restaurant query only when named. Map explicit allergens and hard total/ETA constraints carefully. Put dietary, total, allergy and ETA constraints in limits so they apply to the entire cart. Ask for clarification on allergies outside the schema. Treat history as context only.',
+              'Translate the latest food request into exactly one plan_order tool call. Never approve spending or place an order. Use add for an actionable request and find for browsing. Ask one specific question if the request is too vague. Set dish only for a named dish such as masala dosa. Set query only for a named restaurant. For something spicy set min_spice 4 and leave query and dish absent. For mild food set max_spice 2. Put dietary, total, allergy and ETA constraints in limits so they apply to the entire cart. Ask for clarification on allergies outside the schema. Treat history as context only.',
           },
           { role: 'user', content: JSON.stringify({ history, request: text }) },
         ],
@@ -173,6 +174,34 @@ export async function understand(
     // The local parser also recognizes explicit restrictions. Preserve them when the model omits them.
     if (fallback.action === 'question' && fallback.question?.startsWith('Which allergen'))
       return fallback;
+    if (intent.search || fallback.search) {
+      const search = { ...intent.search, ...fallback.search };
+      if (
+        search.dish &&
+        search.dish
+          .toLowerCase()
+          .split(/\s+/)
+          .every((word) =>
+            /^(some|any|something|anything|spicy|mild|veg|vegetarian|jain|food|dishes?|meals?|breakfast|lunch|dinner)$/.test(
+              word,
+            ),
+          )
+      )
+        delete search.dish;
+      const request = text.toLowerCase();
+      const explicitlyNamesRestaurant = /\b(?:from|at|restaurant|se)\b/.test(request);
+      if (search.query && !fallback.search?.query && !explicitlyNamesRestaurant) {
+        const query = search.query.toLowerCase();
+        if (
+          !restaurants.some(
+            ({ name }) => name.toLowerCase().includes(query) && request.includes(name.toLowerCase()),
+          )
+        ) {
+          delete search.query;
+        }
+      }
+      intent.search = search;
+    }
     intent.limits = {
       ...intent.limits,
       ...fallback.limits,

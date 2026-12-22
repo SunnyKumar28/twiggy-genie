@@ -10,7 +10,8 @@ let server: ReturnType<ReturnType<typeof makeApp>['listen']>;
 let base: string;
 let clock = Date.now();
 before(async () => {
-  db = await openDatabase(undefined, ':memory:');
+  process.env.LLM_API_KEY = '';
+  db = await openDatabase(null, ':memory:');
   server = makeApp(
     db,
     () => base + '/mcp',

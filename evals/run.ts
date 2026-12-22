@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../src/env.ts';
 import { readFile, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { once } from 'node:events';
@@ -17,7 +17,7 @@ type Case = {
 type Cart = z.output<typeof cartResult>;
 type Event = { event: string; data: any };
 const cases: Case[] = JSON.parse(await readFile(new URL('./intents.json', import.meta.url), 'utf8'));
-const db = await openDatabase(undefined, ':memory:');
+const db = await openDatabase(null, ':memory:');
 let url: string;
 process.env.EVAL_CHAT_SECRET ??= 'local-eval-only';
 const server = makeApp(db, () => url + '/mcp').listen(0, '127.0.0.1');

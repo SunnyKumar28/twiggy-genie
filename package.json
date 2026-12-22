@@ -18,6 +18,8 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@neon/config": "^1.18.2",
+    "@neon/env": "^2.1.31",
     "@node-rs/argon2": "^2.2.2",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",

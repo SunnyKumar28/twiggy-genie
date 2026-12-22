@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './env.ts';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { hash, verify } from '@node-rs/argon2';
