@@ -27,3 +27,25 @@ test('customer signs up, changes quantity, declines, confirms and sees live orde
   await expect(page.locator('.tracking')).toContainText('Accepted', { timeout: 14_000 });
   await expect(page.locator('aside')).toContainText('Your cart is empty.');
 });
+
+test('asking for roti keeps the chicken cards and never opens checkout', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Email').fill('chicken-browser@example.com');
+  await page.getByLabel('Password').fill('browser-test-password');
+  await page.getByLabel('Delivery address').fill('Bengaluru city centre');
+  await page.getByLabel('Diet').selectOption('nonveg');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Message Genie' });
+  await composer.fill('spicy chicken dish');
+  await composer.press('Enter');
+  const cards = page.locator('.choices button');
+  await expect(cards.first()).toBeEnabled();
+  const original = await cards.allTextContents();
+  expect(original.every((dish) => /chicken/i.test(dish))).toBe(true);
+  await composer.fill('with roti');
+  await composer.press('Enter');
+  await expect(page.getByText(/couldn’t find.*roti/i)).toBeVisible();
+  await expect(cards).toHaveText(original);
+  await expect(page.getByRole('heading', { name: 'Order preview' })).toHaveCount(0);
+  await expect(page.getByText('Your cart is empty.')).toBeVisible();
+});

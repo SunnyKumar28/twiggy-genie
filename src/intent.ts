@@ -11,6 +11,7 @@ export const intentSchema = z.object({
 });
 export type Intent = z.output<typeof intentSchema>;
 export type Usage = { input: number; output: number };
+export type PlannerStatus = 'model' | 'local' | 'fallback';
 
 const catalogueNames = [
   ...new Set(dishes.map(({ name }) => name.toLowerCase().replace(/ \([^)]*\)$/, ''))),
@@ -142,13 +143,16 @@ export async function understand(
   text: string,
   history: string,
   usage: (usage: Usage) => void,
+  status: (source: PlannerStatus) => void = () => {},
 ): Promise<Intent> {
   const fallback = local(text);
   if (
     !process.env.LLM_API_KEY ||
     ['quantity', 'checkout', 'cart', 'cancel', 'usual'].includes(fallback.action)
-  )
+  ) {
+    status('local');
     return fallback;
+  }
   const base = (process.env.LLM_BASE_URL ?? 'https://api.openai.com/v1').replace(/\/$/, '');
   try {
     const response = await fetch(base + '/chat/completions', {
@@ -181,15 +185,28 @@ export async function understand(
         tool_choice: { type: 'function', function: { name: 'plan_order' } },
       }),
     });
-    if (!response.ok) throw new Error('Provider unavailable');
+    if (!response.ok) {
+      console.warn('Model request rejected with HTTP ' + response.status);
+      status('fallback');
+      return fallback;
+    }
     const result = await response.json();
     usage({ input: result.usage?.prompt_tokens ?? 0, output: result.usage?.completion_tokens ?? 0 });
     const intent = intentSchema.parse(
       JSON.parse(result.choices[0].message.tool_calls[0].function.arguments),
     );
     // The local parser also recognizes explicit restrictions. Preserve them when the model omits them.
-    if (fallback.action === 'question' && fallback.question?.startsWith('Which allergen'))
+    if (
+      fallback.action === 'question' &&
+      (fallback.question?.startsWith('Which allergen') ||
+        (intent.action !== 'question' &&
+          ![intent.search?.dish, intent.search?.cuisine, intent.search?.query].some(
+            (filter) => filter && text.toLowerCase().includes(filter.toLowerCase()),
+          )))
+    ) {
+      status('local');
       return fallback;
+    }
     if (intent.search || fallback.search) {
       const search = { ...intent.search, ...fallback.search };
       if (
@@ -228,8 +245,11 @@ export async function understand(
         ...new Set([...(intent.limits?.allergens ?? []), ...(fallback.limits?.allergens ?? [])]),
       ],
     };
+    status('model');
     return intent;
-  } catch {
+  } catch (error) {
+    console.warn('Model planning failed:', error instanceof Error ? error.name : 'Error');
+    status('fallback');
     return fallback;
   }
 }

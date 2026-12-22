@@ -72,6 +72,46 @@ test('Genie shows only spicy chicken and explains when the saved diet rules it o
   }
 });
 
+test('an unavailable side preserves the earlier choices and leaves the cart unchanged', async () => {
+  const response = await fetch(base + '/api/eval/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 500 }),
+  });
+  assert.equal(response.status, 200);
+  const { token } = await response.json();
+  async function chat(text: string) {
+    const response = await fetch(base + '/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ text }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+  }
+  const first = await chat('spicy chicken dish');
+  const choices = first.find((row) => row.event === 'choices')?.data;
+  assert(choices?.length);
+  const second = await chat('with roti');
+  assert(second.some((row) => row.event === 'text' && /couldn’t find.*roti/i.test(row.data)));
+  assert.deepEqual(second.find((row) => row.event === 'choices')?.data, choices);
+  assert(second.some((row) => row.event === 'planner' && row.data.source === 'local'));
+  assert(
+    !second.some(
+      (row) => row.event === 'preview' || row.event === 'order' || row.data?.name === 'add_to_cart',
+    ),
+  );
+  assert.equal(second.find((row) => row.event === 'cart')?.data.lines.length, 0);
+
+  assert((await chat('add ' + choices[0].id)).some((row) => row.event === 'preview'));
+  const withMainInCart = await chat('with roti');
+  assert.equal(withMainInCart.find((row) => row.event === 'cart')?.data.lines[0].id, choices[0].id);
+  assert(!withMainInCart.some((row) => row.event === 'preview' || row.data?.name === 'add_to_cart'));
+});
+
 test('live HTTP discovery, typed results, order isolation, atomic checkout and durable simulator', async () => {
   const first = await user();
   const second = await user();

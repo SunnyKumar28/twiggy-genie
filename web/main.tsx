@@ -119,6 +119,7 @@ function App() {
   const [quote, setQuote] = useState<Cart>();
   const [pending, setPending] = useState(false);
   const [tools, setTools] = useState<{ name: string; status: string }[]>([]);
+  const [planner, setPlanner] = useState<'model' | 'local' | 'fallback'>();
   const [choices, setChoices] = useState<
     { id: string; name: string; price: number; eta_minutes: number }[]
   >([]);
@@ -184,6 +185,7 @@ function App() {
     setInput('');
     setQuote(undefined);
     setChoices([]);
+    setPlanner(undefined);
     setPending(false);
     setError('');
     setMessages((previous) => [...previous, { role: 'user', text }]);
@@ -216,6 +218,7 @@ function App() {
             setPending(true);
           }
           if (event === 'choices') setChoices(data);
+          if (event === 'planner') setPlanner(data.source);
           if (event === 'order') setOrder(data);
           if (event === 'tool')
             setTools((previous) =>
@@ -496,9 +499,18 @@ function App() {
             ) : (
               <p className="muted">Your cart is empty.</p>
             )}
-            {!!tools.length && (
+            {(planner || tools.length > 0) && (
               <details>
                 <summary>Tool activity</summary>
+                {planner && (
+                  <p className="muted">
+                    {planner === 'model'
+                      ? 'Model-assisted planning'
+                      : planner === 'fallback'
+                        ? 'Built-in rules used after a model error'
+                        : 'Built-in rules'}
+                  </p>
+                )}
                 <ul>
                   {tools.map((tool, i) => (
                     <li key={i}>

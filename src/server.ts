@@ -76,6 +76,15 @@ export function makeApp(db: Database, mcpUrl: () => string, now = Date.now) {
     await db.query('SELECT 1');
     res.json({ ok: true });
   });
+  app.get('/api/status', async (_req, res) => {
+    await db.query('SELECT 1');
+    const revision = process.env.RENDER_GIT_COMMIT?.match(/^[a-f0-9]{7,40}$/i)?.[0];
+    res.json({
+      ok: true,
+      revision: revision ?? null,
+      planner: process.env.LLM_API_KEY ? 'configured' : 'local',
+    });
+  });
   app.post('/api/signup', limit(12), async (req, res) => {
     const input = loginInput.extend({ profile }).parse(req.body);
     const id = randomUUID();
@@ -262,13 +271,11 @@ export function makeApp(db: Database, mcpUrl: () => string, now = Date.now) {
     if (error instanceof Problem)
       return res.status(error.status).json({ code: error.code, message: error.message });
     if (error instanceof z.ZodError)
-      return res
-        .status(400)
-        .json({
-          code: 'INVALID_INPUT',
-          message: 'Check the supplied fields.',
-          issues: error.issues.map(({ path, message }) => ({ path, message })),
-        });
+      return res.status(400).json({
+        code: 'INVALID_INPUT',
+        message: 'Check the supplied fields.',
+        issues: error.issues.map(({ path, message }) => ({ path, message })),
+      });
     if (error instanceof SyntaxError && 'status' in error)
       return res.status(400).json({ code: 'INVALID_JSON', message: 'Invalid JSON.' });
     console.error('Request failed', error instanceof Error ? error.name : 'Error');

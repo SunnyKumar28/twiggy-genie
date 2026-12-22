@@ -15,6 +15,7 @@ type Cart = z.output<typeof cartResult>;
 type Preview = z.output<typeof previewResult>;
 type Order = z.output<typeof orderResult>;
 type Choice = z.output<typeof restaurantResult>['dishes'][number];
+const restaurantList = z.object({ restaurants: z.array(restaurantResult) });
 type Pending =
   | { kind: 'budget'; cart: Cart }
   | { kind: 'preview' | 'high'; quote: Preview }
@@ -66,6 +67,14 @@ export async function runGenie(options: {
     return data;
   }
   const view = () => call('view_cart', {}, cartResult);
+  async function dishesAt(restaurantId: string, dish: string) {
+    const { restaurants } = await call(
+      'get_menu',
+      { ...state.limits, restaurant_id: restaurantId, dish },
+      restaurantList,
+    );
+    return restaurants[0]?.is_open ? restaurants[0].dishes : [];
+  }
   async function preview(approvedRevision?: number) {
     const cart = await view();
     emit('cart', cart);
@@ -144,7 +153,59 @@ export async function runGenie(options: {
       await call('add_to_cart', { dish_id: chosenId, constraints: state.limits }, cartResult);
       return await preview();
     }
-    const intent = await understand(message, state.history, (usage) => emit('usage', usage));
+    // A side dish refers to the cart or to the dishes already shown.
+    const side = message
+      .match(/^(?:(?:and|along)\s+)?with\s+(?!(?:no|less|more|extra|fewer)\b)(.+)/i)?.[1]
+      ?.replace(/[.!?]+$/, '')
+      .replace(/\s+(?:please|too|as well)$/i, '')
+      .trim();
+    if (side) {
+      emit('planner', { source: 'local' });
+      const cart = await view();
+      emit('cart', cart);
+      if (cart.lines.length) {
+        const matches = (await dishesAt(cart.lines[0].restaurant_id, side)).filter(
+          (item) => item.price + cart.total <= (state.limits.max_total ?? Infinity),
+        );
+        if (!matches.length) {
+          return say(
+            `I couldn’t find “${side}” at your cart’s restaurant within your filters. Your cart is unchanged.`,
+          );
+        }
+        state.choices = matches.slice(0, 5);
+        emit('choices', state.choices);
+        return say(`I found “${side}” at your cart’s restaurant. Choose an option to add it.`);
+      }
+      if (!state.choices.length) return say(`Which dish would you like to have with “${side}”?`);
+      const sidePrices = new Map<string, number>();
+      for (const id of new Set(state.choices.map((choice) => choice.restaurant_id))) {
+        const matches = await dishesAt(id, side);
+        if (matches.length) sidePrices.set(id, Math.min(...matches.map((item) => item.price)));
+      }
+      const pairings = state.choices.filter(
+        (choice) =>
+          choice.price + (sidePrices.get(choice.restaurant_id) ?? Infinity) <=
+          (state.limits.max_total ?? Number.MAX_SAFE_INTEGER),
+      );
+      if (!pairings.length) {
+        emit('choices', state.choices);
+        return say(
+          `I couldn’t find “${side}” at the restaurants shown. You can still choose one of those dishes or ask for another side.`,
+        );
+      }
+      state.choices = pairings;
+      emit('choices', pairings);
+      return say(
+        `These options have “${side}” on the same menu. Choose a main dish first, then choose your side.`,
+      );
+    }
+    state.choices = [];
+    const intent = await understand(
+      message,
+      state.history,
+      (usage) => emit('usage', usage),
+      (source) => emit('planner', { source }),
+    );
     state.history = (state.history + '\n' + message).slice(-1000);
     if (intent.action === 'question') {
       emit('decision', { action: 'clarify' });
@@ -228,11 +289,7 @@ export async function runGenie(options: {
       return say('There’s no room left within your total budget.');
     if (available !== undefined)
       search.max_price = Math.min(search.max_price ?? Infinity, Math.floor(available / quantity));
-    const result = await call(
-      'search_restaurants',
-      search,
-      z.object({ restaurants: z.array(restaurantResult) }),
-    );
+    const result = await call('search_restaurants', search, restaurantList);
     const choices = result.restaurants.flatMap((restaurant) =>
       restaurant.dishes.filter((item) => item.id !== old?.id),
     );
@@ -250,7 +307,9 @@ export async function runGenie(options: {
     }
     if (intent.action === 'find') {
       emit('choices', state.choices);
-      return say('Here are some options that fit.');
+      return say(
+        `Choose a dish to add to your cart. I found ${choices.length === 1 ? 'one option' : 'options'}${search.dish ? ` matching “${search.dish}”` : ''}.`,
+      );
     }
     const preferred =
       choices.find(

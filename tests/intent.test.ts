@@ -86,3 +86,49 @@ test('explicit chicken survives a model plan that drops or substitutes the food'
   assert.equal(exact.action, 'add');
   assert.equal(exact.search?.dish, 'chettinad chicken');
 });
+
+test('Genie rejects an invented dish and reports provider authentication fallback', async (t) => {
+  const originalKey = process.env.LLM_API_KEY;
+  process.env.LLM_API_KEY = 'mock-test-key';
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.LLM_API_KEY;
+    else process.env.LLM_API_KEY = originalKey;
+  });
+  let rejected = false;
+  t.mock.method(globalThis, 'fetch', async () =>
+    rejected
+      ? new Response(null, { status: 401 })
+      : Response.json({
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  {
+                    function: {
+                      arguments: JSON.stringify({ action: 'add', search: { dish: 'dabeli' } }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+  );
+  const sources: string[] = [];
+  const result = await understand(
+    'hmm, thinking',
+    'spicy chicken dish',
+    () => {},
+    (source) => sources.push(source),
+  );
+  assert.equal(result.action, 'question');
+  rejected = true;
+  const fallback = await understand(
+    'spicy chicken dish',
+    '',
+    () => {},
+    (source) => sources.push(source),
+  );
+  assert.equal(fallback.search?.dish, 'chicken');
+  assert.deepEqual(sources, ['local', 'fallback']);
+});

@@ -71,4 +71,6 @@ These results used the local parser and embedded database. They don’t measure 
 
 The repository includes a Render Blueprint. Connect the public repo in Render, configure `DATABASE_URL` with a managed PostgreSQL connection string, then add model environment variables. Express binds to Render’s assigned `PORT`. Render supplies the HTTPS origin, or you can set `PUBLIC_ORIGIN` for a custom domain. The Blueprint uses the free web plan, which can pause when idle. [Render web services](https://render.com/docs/web-services) · [Render free plan](https://render.com/docs/free)
 
+Use `/api/status` to confirm the deployed commit, database availability, and whether a model key is configured. In chat, open **Tool activity** to see whether the latest request used the model, built-in rules, or built-in rules after a model error.
+
 Run the token example against the deployed address and exercise MCP discovery and checkout with a separate client. Current verification was local. See [ARCHITECTURE.md](ARCHITECTURE.md) for data ownership, confirmation logic, limitations and the walkthrough.
