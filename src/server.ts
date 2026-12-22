@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { hash, verify } from '@node-rs/argon2';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import type { Server } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { openDatabase, type Database } from './db.ts';
@@ -12,6 +13,40 @@ import { edit, evalProfile, filter, profile } from './schema.ts';
 import { serveMcp } from './mcp.ts';
 import { conversation, runGenie } from './genie.ts';
 import { transcribeVoice } from './voice.ts';
+import { attachLiveVoice } from './liveVoice.ts';
+
+function sessionValue(cookie?: string) {
+  return (
+    cookie
+      ?.split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith('twiggy_session='))
+      ?.slice(15) ?? ''
+  );
+}
+
+async function credentialOwner(db: Database, value: string, kind: string, now: number) {
+  if (!value || value.length > 200)
+    throw new Problem('UNAUTHORIZED', 'Valid credentials required.', 401);
+  const {
+    rows: [row],
+  } = await db.query<{ owner: string }>(
+    'SELECT owner FROM credentials WHERE digest=$1 AND kind=$2 AND expires>$3',
+    [digest(value), kind, now],
+  );
+  if (!row) throw new Problem('UNAUTHORIZED', 'Valid credentials required.', 401);
+  return row.owner;
+}
+
+export function enableLiveVoice(server: Server, db: Database) {
+  return attachLiveVoice(server, async (request) => {
+    const expected =
+      process.env.PUBLIC_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? 'http://' + request.headers.host;
+    if (request.headers.origin !== expected)
+      throw new Problem('BAD_ORIGIN', 'Origin is not allowed.', 403);
+    return credentialOwner(db, sessionValue(request.headers.cookie), 'session', Date.now());
+  });
+}
 
 export function makeApp(db: Database, mcpUrl: () => string, now = Date.now) {
   const app = express();
@@ -33,27 +68,8 @@ export function makeApp(db: Database, mcpUrl: () => string, now = Date.now) {
   const limit = (max: number) =>
     rateLimit({ windowMs: 60_000, limit: max, standardHeaders: 'draft-8', legacyHeaders: false });
   const sessions = new Map<string, ReturnType<typeof conversation>>();
-  function raw(req: Request) {
-    return (
-      req.headers.cookie
-        ?.split(';')
-        .map((part) => part.trim())
-        .find((part) => part.startsWith('twiggy_session='))
-        ?.slice(15) ?? ''
-    );
-  }
-  async function identify(value: string, kind: string) {
-    if (!value || value.length > 200)
-      throw new Problem('UNAUTHORIZED', 'Valid credentials required.', 401);
-    const {
-      rows: [row],
-    } = await db.query<{ owner: string }>(
-      'SELECT owner FROM credentials WHERE digest=$1 AND kind=$2 AND expires>$3',
-      [digest(value), kind, now()],
-    );
-    if (!row) throw new Problem('UNAUTHORIZED', 'Valid credentials required.', 401);
-    return row.owner;
-  }
+  const raw = (req: Request) => sessionValue(req.headers.cookie);
+  const identify = (value: string, kind: string) => credentialOwner(db, value, kind, now());
   async function issue(owner: string, kind: string, ttl: number) {
     const value = token();
     await db.query('INSERT INTO credentials VALUES ($1,$2,$3,$4)', [
@@ -303,9 +319,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const server = makeApp(db, () => 'http://127.0.0.1:' + port + '/mcp').listen(port, '0.0.0.0', () => {
     console.log('Twiggy is listening on port ' + port);
   });
-  process.on('SIGTERM', () =>
+  const closeVoice = enableLiveVoice(server, db);
+  process.on('SIGTERM', () => {
+    closeVoice();
     server.close(() => {
       void db.close();
-    }),
-  );
+    });
+  });
 }

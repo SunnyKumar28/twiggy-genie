@@ -117,6 +117,7 @@ function App() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceDraft, setVoiceDraft] = useState('');
   const [cart, setCart] = useState<Cart>();
   const [quote, setQuote] = useState<Cart>();
   const [pending, setPending] = useState(false);
@@ -465,30 +466,41 @@ function App() {
                 void send(input);
               }}
             >
-              <input
-                ref={composer}
-                aria-label="Message Genie"
-                placeholder="Ask Genie for something to eat"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-              />
-              <VoiceInput
-                disabled={busy}
-                onActive={setVoiceActive}
-                onTranscript={(text) => {
-                  setInput((previous) =>
-                    [previous.trim(), text].filter(Boolean).join(' ').slice(0, 1000),
-                  );
-                  composer.current?.focus();
-                }}
-              />
-              <button
-                className="primary"
-                disabled={busy || voiceActive || !input.trim()}
-                aria-label="Send message"
-              >
-                Send ↑
-              </button>
+              <div className="composer-field">
+                <input
+                  ref={composer}
+                  aria-label="Message Genie"
+                  placeholder="Ask Genie for something to eat"
+                  value={
+                    voiceActive
+                      ? [input.trim(), voiceDraft].filter(Boolean).join(' ').slice(0, 1000)
+                      : input
+                  }
+                  readOnly={voiceActive}
+                  maxLength={1000}
+                  onChange={(e) => setInput(e.target.value)}
+                />
+                <VoiceInput
+                  disabled={busy}
+                  onActive={setVoiceActive}
+                  onPreview={setVoiceDraft}
+                  onTranscript={(text) => {
+                    setInput((previous) =>
+                      [previous.trim(), text].filter(Boolean).join(' ').slice(0, 1000),
+                    );
+                    setVoiceDraft('');
+                    composer.current?.focus();
+                  }}
+                />
+                <button
+                  className="send-button"
+                  disabled={busy || voiceActive || !input.trim()}
+                  aria-label="Send message"
+                  title="Send message"
+                >
+                  <span aria-hidden="true">↑</span>
+                </button>
+              </div>
             </form>
           </section>
           <aside>

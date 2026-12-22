@@ -62,3 +62,83 @@ test('voice dictation drafts editable text and sends it only after the user clic
   await expect(page.locator('.choices button').first()).toContainText(/chicken/i);
   expect(chatRequests).toBe(1);
 });
+
+test('live speech updates the draft while the mic is recording', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => ({
+        getAudioTracks: () => [{}],
+        getTracks: () => [{ stop() {} }],
+      }),
+    });
+    class Recorder {
+      static isTypeSupported() {
+        return true;
+      }
+      state = 'inactive';
+      onstop?: () => void;
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        this.onstop?.();
+      }
+    }
+    const node = { connect: () => node };
+    Object.defineProperty(window, 'MediaRecorder', { value: Recorder });
+    Object.defineProperty(window, 'AudioContext', {
+      value: class {
+        sampleRate = 16000;
+        state = 'running';
+        destination = node;
+        audioWorklet = { addModule: async () => {} };
+        createMediaStreamSource() {
+          return node;
+        }
+        async close() {
+          this.state = 'closed';
+        }
+        async resume() {}
+      },
+    });
+    Object.defineProperty(window, 'AudioWorkletNode', {
+      value: class {
+        port = {};
+        connect() {
+          return node;
+        }
+      },
+    });
+  });
+  let sendNextPreview = () => {};
+  await page.routeWebSocket('**/api/voice/live', (socket) => {
+    socket.send(JSON.stringify({ type: 'preview', text: 'spicy chicken' }));
+    sendNextPreview = () =>
+      socket.send(JSON.stringify({ type: 'preview', text: 'spicy chicken with roti' }));
+    socket.onMessage((message) => {
+      if (message === 'end')
+        socket.send(JSON.stringify({ type: 'done', text: 'spicy chicken with roti' }));
+    });
+  });
+  await page.route('**/api/chat', () => {
+    throw new Error('Dictation unexpectedly submitted the draft');
+  });
+  await page.goto('/');
+  await page.getByLabel('Email').fill('live-voice-browser@example.com');
+  await page.getByLabel('Password').fill('browser-test-password');
+  await page.getByLabel('Delivery address').fill('Bengaluru city centre');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+
+  const draft = page.getByRole('textbox', { name: 'Message Genie' });
+  await draft.fill('Find me');
+  await page.getByRole('button', { name: 'Dictate a message' }).click();
+  await expect(draft).toHaveValue('Find me spicy chicken');
+  sendNextPreview();
+  await expect(draft).toHaveValue('Find me spicy chicken with roti');
+  await expect(page.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await expect(page.getByRole('button', { name: 'Send message' })).toBeEnabled();
+  await expect(draft).toHaveValue('Find me spicy chicken with roti');
+  await expect(draft).toBeEditable();
+});

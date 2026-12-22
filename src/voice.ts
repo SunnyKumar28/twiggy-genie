@@ -1,5 +1,14 @@
 import { Problem } from './commerce.ts';
 
+export function sarvamVoiceKey() {
+  return (
+    process.env.SARVAM_API_KEY ||
+    (process.env.LLM_BASE_URL?.startsWith('https://api.sarvam.ai/')
+      ? process.env.LLM_API_KEY
+      : undefined)
+  );
+}
+
 const audioFormats: Record<string, string> = {
   'audio/webm': 'webm',
   'audio/mp4': 'mp4',
@@ -12,11 +21,7 @@ export async function transcribeVoice(recording: unknown, contentType: string) {
   if (!Object.hasOwn(audioFormats, type) || !Buffer.isBuffer(recording) || !recording.length) {
     throw new Problem('INVALID_AUDIO', 'Record a short voice message and try again.', 415);
   }
-  const key =
-    process.env.SARVAM_API_KEY ||
-    (process.env.LLM_BASE_URL?.startsWith('https://api.sarvam.ai/')
-      ? process.env.LLM_API_KEY
-      : undefined);
+  const key = sarvamVoiceKey();
   if (!key)
     throw new Problem(
       'VOICE_UNAVAILABLE',

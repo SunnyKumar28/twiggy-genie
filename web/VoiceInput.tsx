@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import { startLiveVoice } from './liveVoice.ts';
 
 type Phase = 'idle' | 'permission' | 'recording' | 'transcribing';
 
 export function VoiceInput({
   disabled,
   onActive,
+  onPreview,
   onTranscript,
 }: {
   disabled: boolean;
   onActive: (active: boolean) => void;
+  onPreview: (text: string) => void;
   onTranscript: (text: string) => void;
 }) {
   const [phase, setPhase] = useState<Phase>('idle');
@@ -30,6 +33,7 @@ export function VoiceInput({
   async function start() {
     if (session.current) return;
     setMessage('');
+    onPreview('');
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setMessage('Microphone recording is unavailable in this browser. You can type your message.');
       return;
@@ -67,6 +71,7 @@ export function VoiceInput({
         MediaRecorder.isTypeSupported(type),
       );
       const recording = new MediaRecorder(stream, preferred ? { mimeType: preferred } : undefined);
+      const live = startLiveVoice(stream, active.signal, onPreview);
       const chunks: Blob[] = [];
       recording.ondataavailable = (event) => {
         if (event.data.size) chunks.push(event.data);
@@ -83,6 +88,13 @@ export function VoiceInput({
         if (active.signal.aborted) return;
         setPhase('transcribing');
         try {
+          const final = await live?.finish();
+          if (active.signal.aborted) return;
+          if (final) {
+            onTranscript(final);
+            setMessage('Review the transcript, then send it.');
+            return;
+          }
           const audio = new Blob(chunks, { type: recording.mimeType || chunks[0]?.type });
           if (!audio.size) throw new Error('No audio was recorded. Try again.');
           const response = await fetch('/api/voice/transcribe', {
@@ -141,6 +153,7 @@ export function VoiceInput({
         type="button"
         disabled={disabled || phase === 'permission' || phase === 'transcribing'}
         aria-label={phase === 'recording' ? 'Stop recording' : 'Dictate a message'}
+        title={phase === 'recording' ? 'Stop recording' : 'Dictate a message'}
         onClick={() => {
           if (recorder.current?.state === 'recording') {
             setPhase('transcribing');
@@ -150,7 +163,7 @@ export function VoiceInput({
           }
         }}
       >
-        {phase === 'recording' ? 'Stop' : '🎙 Mic'}
+        <span className={phase === 'recording' ? 'stop-icon' : 'mic-icon'} aria-hidden="true" />
       </button>
       {(phase !== 'idle' || message) && (
         <p className="voice-status" aria-live="polite">
