@@ -37,6 +37,24 @@ export const conversation = (): Conversation => ({
   touched: Date.now(),
 });
 const affirmative = /^(yes|yep|yeah|confirm|haan|han|हाँ)(?:[.! ]*)$/i;
+const orderStatusText: Record<Order['status'], string> = {
+  PLACED: 'placed',
+  ACCEPTED: 'accepted',
+  PREPARING: 'being prepared',
+  OUT_FOR_DELIVERY: 'out for delivery',
+  DELIVERED: 'delivered',
+  CANCELLED: 'cancelled',
+};
+
+function isTrackingQuestion(text: string) {
+  return (
+    /\b(?:track (?:my |the )?order|order status|status of (?:my |the )?order|delivery status|where(?:'s| is) (?:my order|the order|it)|has (?:my |the )?order (?:arrived|been delivered)|(?:time|minutes?) (?:left|remaining)|(?:kab tak|kitna time)\b)/i.test(
+      text,
+    ) ||
+    (/\b(?:how long|how much time|when|eta)\b/i.test(text) &&
+      /\b(?:order|arrive|deliver(?:y|ed)?|reach|take|ready)\b/i.test(text))
+  );
+}
 
 export async function runGenie(options: {
   url: string;
@@ -44,9 +62,10 @@ export async function runGenie(options: {
   text: string;
   state: Conversation;
   emit: Emit;
-  usual: () => Promise<Order | undefined>;
+  orders: () => Promise<Order[]>;
+  now?: () => number;
 }) {
-  const { url, bearer, text, state, emit, usual } = options;
+  const { url, bearer, text, state, emit, orders, now = Date.now } = options;
   const client = await connectMcp(url, bearer);
   const say = (message: string) => emit('text', message);
   async function call<S extends z.ZodType>(
@@ -100,7 +119,9 @@ export async function runGenie(options: {
     state.pending = { kind: 'preview', quote };
     emit('preview', publicQuote(quote));
     say(
-      'Your total is ₹' +
+      'Your cart contains ' +
+        quote.lines.map((line) => line.quantity + ' × ' + line.name).join(', ') +
+        '. Your total is ₹' +
         quote.total +
         ' with an estimated delivery time of ' +
         quote.eta_minutes +
@@ -110,6 +131,49 @@ export async function runGenie(options: {
   try {
     const message = text.trim();
     const pending = state.pending;
+    if (isTrackingQuestion(message)) {
+      emit('planner', { source: 'local' });
+      const reference =
+        message.match(/\b([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\b/i)?.[1] ??
+        message.match(/\border\s*#?\s*([a-f0-9]{8})\b/i)?.[1];
+      if (
+        !reference &&
+        pending &&
+        'quote' in pending &&
+        !/\b(?:track|status|where|placed|already)\b/i.test(message)
+      ) {
+        emit('preview', publicQuote(pending.quote));
+        return say(
+          `The dishes in this preview have an estimated delivery time of ${pending.quote.eta_minutes} minutes after you place the order.`,
+        );
+      }
+      const recent = await orders();
+      const matches = reference
+        ? recent.filter((order) => order.order_id.toLowerCase().startsWith(reference.toLowerCase()))
+        : [];
+      if (reference && matches.length !== 1)
+        return say(
+          'I couldn’t identify an order with that number in your order history. Could you check it?',
+        );
+      const selected = reference
+        ? matches[0]
+        : (recent.find((order) => order.order_id === state.order?.order_id) ?? recent[0]);
+      if (!selected)
+        return say(
+          'I couldn’t find a placed order in your account yet. I can estimate delivery for a dish before you order.',
+        );
+      const order = await call('track_order', { order_id: selected.order_id }, orderResult);
+      state.order = order;
+      emit('order', order);
+      const label = `Order #${order.order_id.slice(0, 8)} is ${orderStatusText[order.status]}.`;
+      if (['DELIVERED', 'CANCELLED'].includes(order.status)) return say(label);
+      const minutes = Math.ceil((order.placed_at + order.quote.eta_minutes * 60_000 - now()) / 60_000);
+      return say(
+        minutes > 0
+          ? `${label} Based on the checkout estimate, about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} remain.`
+          : `${label} The checkout estimate has passed, and there’s no updated delivery time yet.`,
+      );
+    }
     state.pending = undefined;
     if (affirmative.test(message)) {
       if (!pending) return say('There’s no pending approval. Say “checkout” to review your cart.');
@@ -254,7 +318,7 @@ export async function runGenie(options: {
       return await preview();
     }
     if (intent.action === 'usual') {
-      const last = await usual();
+      const last = (await orders()).find((order) => order.status === 'DELIVERED');
       if (!last) return say('You don’t have a delivered order to repeat yet.');
       if (cart.lines.length)
         return say('Your cart already has items. Finish or clear it to repeat your usual.');

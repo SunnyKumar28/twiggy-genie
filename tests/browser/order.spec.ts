@@ -10,6 +10,12 @@ test('customer signs up, changes quantity, declines, confirms and sees live orde
   await page.getByLabel('Default budget').fill('1500');
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message Genie' });
+  await expect(composer).toBeVisible();
+  const seededCart = await page.request.post('/api/cart', { data: { dish_id: 'D0001' } });
+  expect(seededCart.ok()).toBe(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Remove Mysore Masala Dosa', exact: true }).click();
+  await expect(page.locator('aside')).toContainText('Your cart is empty.');
   async function send(text: string) {
     await composer.fill(text);
     await composer.press('Enter');
@@ -26,6 +32,9 @@ test('customer signs up, changes quantity, declines, confirms and sees live orde
   await expect(page.locator('.tracking')).toContainText('Order placed');
   await expect(page.locator('.tracking')).toContainText('Accepted', { timeout: 14_000 });
   await expect(page.locator('aside')).toContainText('Your cart is empty.');
+  await send('Order is placed, so how much time it will take to deliver?');
+  await expect(page.getByText(/Order #.*accepted.*minutes? remain/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Order preview' })).toHaveCount(0);
 });
 
 test('asking for roti keeps the chicken cards and never opens checkout', async ({ page }) => {

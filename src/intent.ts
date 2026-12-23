@@ -20,6 +20,7 @@ const dishNames = catalogueNames.map((name) => name.replace(/[.*+?^${}()|[\]\\]/
 const dishNamePattern = new RegExp('\\b(?:' + dishNames.join('|') + ')\\b');
 const foodCategoryPattern =
   /\b(chicken|mutton|fish|prawns?|crab|paneer|biryanis?|dosa|idli|samosa|poha|pizza|noodles)\b/;
+const vagueGreeting = /^(?:hi|hello|hey|something nice)[.! ]*$/i;
 
 function local(text: string): Intent {
   const request = text.toLowerCase().trim();
@@ -86,7 +87,10 @@ function local(text: string): Intent {
     }
   }
   limits.allergens = [...new Set(limits.allergens)];
-  if (/less spicy|mild/.test(request)) search.max_spice = 2;
+  if (/\b(?:a little|slightly)\s+spicy\b/.test(request)) {
+    search.min_spice = 2;
+    search.max_spice = 3;
+  } else if (/less spicy|mild/.test(request)) search.max_spice = 2;
   else if (/spicy|teekha|tikha/.test(request)) search.min_spice = 4;
   if (/chinese|south indian|north indian|desserts|mughlai|italian/.test(request))
     search.cuisine = request.match(/chinese|south indian|north indian|desserts|mughlai|italian/)![0];
@@ -119,7 +123,7 @@ function local(text: string): Intent {
   if (/make it|change it to/.test(request) && quantityWord)
     return { action: 'quantity', quantity, limits };
   if (/swap|replace|less spicy/.test(request)) return { action: 'swap', search, limits, quantity };
-  if (/^(hi|hello|hey)[!. ]*$|^something nice[.! ]*$/.test(request))
+  if (vagueGreeting.test(request))
     return {
       action: 'question',
       question: 'What sounds good today, or is there a cuisine you’d like to try?',
@@ -148,6 +152,7 @@ export async function understand(
   const fallback = local(text);
   if (
     !process.env.LLM_API_KEY ||
+    vagueGreeting.test(text.trim()) ||
     ['quantity', 'checkout', 'cart', 'cancel', 'usual'].includes(fallback.action)
   ) {
     status('local');
@@ -209,6 +214,31 @@ export async function understand(
     }
     if (intent.search || fallback.search) {
       const search = { ...intent.search, ...fallback.search };
+      const request = text.toLowerCase();
+      if (fallback.search) {
+        // Preserve an explicit interpretation. Extra model filters must be grounded in the current request.
+        for (const key of ['dish', 'cuisine', 'city', 'restaurant_id'] as const) {
+          if (!fallback.search[key] && search[key] && !request.includes(search[key].toLowerCase())) {
+            delete search[key];
+          }
+        }
+        for (const key of [
+          'min_spice',
+          'max_spice',
+          'max_price',
+          'max_total',
+          'max_eta',
+          'min_rating',
+        ] as const) {
+          if (fallback.search[key] === undefined) delete search[key];
+        }
+      }
+      if (search.cuisine && !fallback.search?.cuisine) {
+        const cuisine = search.cuisine.toLowerCase();
+        if (!restaurants.some((row) => row.cuisine.toLowerCase().includes(cuisine))) {
+          delete search.cuisine;
+        }
+      }
       if (
         search.dish &&
         search.dish
@@ -221,7 +251,6 @@ export async function understand(
           )
       )
         delete search.dish;
-      const request = text.toLowerCase();
       const explicitlyNamesRestaurant = /\b(?:from|at|restaurant|se)\b/.test(request);
       if (search.query && !fallback.search?.query && !explicitlyNamesRestaurant) {
         const query = search.query.toLowerCase();
@@ -235,9 +264,8 @@ export async function understand(
       }
       intent.search = search;
     }
-    if (fallback.action === 'find' && fallback.search?.dish && intent.action === 'add') {
-      intent.action = 'find';
-    }
+    if (fallback.action === 'find' || fallback.action === 'add') intent.action = fallback.action;
+    if (fallback.search && fallback.quantity !== undefined) intent.quantity = fallback.quantity;
     intent.limits = {
       ...intent.limits,
       ...fallback.limits,

@@ -186,6 +186,15 @@ h2 {
 .composer-field:focus-within {
   border-color: #83a94c;
 }
+.cart-line-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.cart-line-actions button {
+  padding: 3px 0;
+  font-size: 12px;
+}
 .compose input {
   flex: 1;
   min-width: 0;

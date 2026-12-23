@@ -54,6 +54,7 @@ test('explicit chicken survives a model plan that drops or substitutes the food'
   });
 
   let modelDish: string | undefined;
+  let modelCuisine: string | undefined;
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({
       choices: [
@@ -64,7 +65,7 @@ test('explicit chicken survives a model plan that drops or substitutes the food'
                 function: {
                   arguments: JSON.stringify({
                     action: 'add',
-                    search: { dish: modelDish, min_spice: 2 },
+                    search: { dish: modelDish, cuisine: modelCuisine, min_spice: 2 },
                   }),
                 },
               },
@@ -85,6 +86,14 @@ test('explicit chicken survives a model plan that drops or substitutes the food'
   const exact = await understand('order Chettinad Chicken', '', () => {});
   assert.equal(exact.action, 'add');
   assert.equal(exact.search?.dish, 'chettinad chicken');
+  const mild = await understand('suggest a little spicy chicken', '', () => {});
+  assert.equal(mild.search?.min_spice, 2);
+  assert.equal(mild.search?.max_spice, 3);
+  modelCuisine = 'Jain';
+  const jain = await understand('get me a light jain lunch', '', () => {});
+  assert.equal(jain.search?.dish, undefined);
+  assert.equal(jain.search?.cuisine, undefined);
+  assert.equal(jain.limits?.diet, 'jain');
 });
 
 test('Genie rejects an invented dish and reports provider authentication fallback', async (t) => {

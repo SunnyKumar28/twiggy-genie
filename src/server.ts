@@ -278,7 +278,8 @@ export function makeApp(db: Database, mcpUrl: () => string, now = Date.now) {
           text,
           state,
           emit,
-          usual: async () => (await api.orders(id)).find((order) => order.status === 'DELIVERED'),
+          orders: () => api.orders(id),
+          now,
         });
       } catch {
         emit('text', 'Genie couldn’t connect to the ordering service. Please try again.');

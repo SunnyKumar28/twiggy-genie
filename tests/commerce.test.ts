@@ -217,7 +217,12 @@ test('HTTP auth, profile and Genie confirmation gates', async () => {
       .map((line) => JSON.parse(line));
   };
   assert(!(await chat('yes')).some((row) => row.event === 'order'));
+  const noOrder = await chat('Where is my order?');
+  assert(noOrder.some((row) => row.event === 'text' && /couldn’t find a placed order/i.test(row.data)));
   assert((await chat('masala dosa')).some((row) => row.event === 'preview'));
+  const quoteEta = await chat('How long will it take to deliver?');
+  assert(quoteEta.some((row) => row.event === 'text' && /after you place the order/i.test(row.data)));
+  assert(quoteEta.some((row) => row.event === 'preview'));
   assert(
     (await chat('make it two')).some(
       (row) => row.event === 'preview' && row.data.lines[0].quantity === 2,
@@ -225,7 +230,41 @@ test('HTTP auth, profile and Genie confirmation gates', async () => {
   );
   assert(!(await chat('no')).some((row) => row.event === 'order'));
   assert((await chat('checkout')).some((row) => row.event === 'preview'));
-  assert((await chat('yes')).some((row) => row.event === 'order'));
+  const placed = (await chat('yes')).find((row) => row.event === 'order')?.data;
+  assert(placed);
+  clock += 25_000;
+  const tracking = await chat('Order is placed, so how much time it will take to deliver?');
+  assert(tracking.some((row) => row.event === 'tool' && row.data.name === 'track_order'));
+  assert(
+    tracking.some(
+      (row) =>
+        row.event === 'order' &&
+        row.data.status === 'PREPARING' &&
+        row.data.order_id === placed.order_id,
+    ),
+  );
+  assert(
+    tracking.some((row) => row.event === 'text' && /being prepared.*minutes? remain/i.test(row.data)),
+  );
+  assert(
+    !tracking.some((row) =>
+      ['add_to_cart', 'search_restaurants', 'place_order'].includes(row.data?.name),
+    ),
+  );
+  // Expire the in-memory chat session, then resolve the order from storage.
+  clock += 3_600_001;
+  const afterIdle = await chat('Where is my order?');
+  assert(
+    afterIdle.some(
+      (row) =>
+        row.event === 'order' &&
+        row.data.status === 'DELIVERED' &&
+        row.data.order_id === placed.order_id,
+    ),
+  );
+  assert(afterIdle.some((row) => row.event === 'text' && /delivered/.test(row.data)));
+  const other = await chat('Track order #deadbeef');
+  assert(other.some((row) => row.event === 'text' && /couldn’t identify/.test(row.data)));
   assert(!(await chat('yes')).some((row) => row.event === 'order'));
 });
 

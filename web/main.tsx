@@ -181,7 +181,23 @@ function App() {
       setError((problem as Error).message);
     }
   }
-  async function send(raw: string) {
+  async function removeCartItem(id: string) {
+    if (inFlight.current || voiceActive) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      setCart(await api<Cart>('/api/cart', 'POST', { action: 'remove', dish_id: id }));
+      setQuote(undefined);
+      setPending(false);
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setBusy(false);
+      inFlight.current = false;
+    }
+  }
+  async function send(raw: string, label = raw) {
     const text = raw.trim();
     if (!text || inFlight.current || voiceActive) return;
     inFlight.current = true;
@@ -192,7 +208,7 @@ function App() {
     setPlanner(undefined);
     setPending(false);
     setError('');
-    setMessages((previous) => [...previous, { role: 'user', text }]);
+    setMessages((previous) => [...previous, { role: 'user', text: label.trim() }]);
     try {
       const response = await fetch('/api/chat', {
         method: 'POST',
@@ -407,7 +423,11 @@ function App() {
               {choices.length > 0 && (
                 <div className="choices">
                   {choices.map((item) => (
-                    <button key={item.id} disabled={busy} onClick={() => void send('add ' + item.id)}>
+                    <button
+                      key={item.id}
+                      disabled={busy || voiceActive}
+                      onClick={() => void send('add ' + item.id, 'Add ' + item.name)}
+                    >
                       {item.name}
                       <small>
                         {currency(item.price)} · {item.eta_minutes} min
@@ -513,7 +533,18 @@ function App() {
                       <span>
                         {line.quantity} × {line.name}
                       </span>
-                      <b>{currency(line.quantity * line.price)}</b>
+                      <span className="cart-line-actions">
+                        <b>{currency(line.quantity * line.price)}</b>
+                        <button
+                          type="button"
+                          className="quiet"
+                          disabled={busy || voiceActive}
+                          aria-label={'Remove ' + line.name}
+                          onClick={() => void removeCartItem(line.id)}
+                        >
+                          Remove
+                        </button>
+                      </span>
                     </li>
                   ))}
                 </ul>

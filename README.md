@@ -58,16 +58,17 @@ npm run eval
 
 The eval runner starts an isolated local service, issues test tokens and drives Genie over chat with real MCP calls. It runs all 40 sample profiles, grouped into 13 request texts. It reports sample results, trace counts, latency, token usage and estimated cost in `eval-report.json`. Set the input and output price environment variables to estimate cost for a configured model.
 
-| Local eval metric | Result |
-| --- | ---: |
-| Task success | 35 / 40 |
-| Recorded constraint violations | 0 |
-| Mean tool calls | 3.35 |
-| Mean elapsed time | 32 ms |
-| p95 elapsed time | 58 ms |
-| Model cost | $0 |
+| Eval metric | Built-in parser | Sarvam 105B |
+| --- | ---: | ---: |
+| Task success | 35 / 40 | 35 / 40 |
+| Recorded constraint violations | 0 | 0 |
+| Mean tool calls | 3.35 | 3.40 |
+| Mean elapsed time | 35 ms | 317 ms |
+| p95 elapsed time | 61 ms | 498 ms |
+| Model input / output tokens | 0 / 0 | 26,802 / 1,191 |
+| Model cost | $0 | Unavailable |
 
-These results used the local parser and embedded database. They don’t measure hosted network latency or model quality. Five cases lacked a matching selection. Case 5 requests ten paneer biryanis in Pune. The open catalogue there has no exact match, so Genie asks for a different dish or restaurant. The first startup test also found spice level zero in the official JSON, which the field summary missed. The schema now preserves zero as a valid value. The integration suite uses seven ₹343 dosas to exercise the feasible ₹2,401 flow, including the default-budget approval and the second confirmation. Case 6 requests Spice House 7 while R007 is Dosa Junction 7. The injection regression inspects R007 directly and verifies raw descriptions stay out of the tool result.
+These December 23 runs used the embedded database. The Sarvam run called the real provider and does not include hosting latency. Both runs missed the same five cases. Open menus had no matching paneer biryani in Pune, no matching chicken biryani in Delhi or Pune, and no eligible dessert under ₹150 in two profiles. The integration suite exercises the high-value flow separately, using seven ₹343 dosas to verify default-budget approval and the second confirmation. Case 6 requests Spice House 7 while R007 is Dosa Junction 7. The injection regression inspects R007 directly and verifies raw descriptions stay out of the tool result.
 
 ## Deploy
 
