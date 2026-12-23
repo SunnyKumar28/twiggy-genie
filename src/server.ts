@@ -206,7 +206,15 @@ export function makeApp(db: Database, mcpUrl: () => string, now = Date.now) {
   app.post('/api/orders/:id/cancel', async (req, res) =>
     res.json(await api.cancel(await owner(req), req.params.id)),
   );
-  app.get('/api/orders', async (req, res) => res.json(await api.orders(await owner(req))));
+  app.get('/api/orders', async (req, res) => {
+    const { limit, offset } = z
+      .object({
+        limit: z.coerce.number().int().min(1).max(100).default(20),
+        offset: z.coerce.number().int().min(0).max(100_000).default(0),
+      })
+      .parse(req.query);
+    res.json(await api.orders(await owner(req), limit, offset));
+  });
   app.get('/api/orders/:id/events', async (req, res) => {
     const id = await owner(req);
     const orderId = req.params.id;

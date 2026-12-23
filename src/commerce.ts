@@ -186,6 +186,13 @@ export function commerce(db: Database, now = Date.now) {
           ...next,
           allergens: [...new Set([...(old.allergens ?? []), ...(next.allergens ?? [])])],
         };
+        if (old.exclude_dishes || next.exclude_dishes) {
+          limits.exclude_dishes = [
+            ...new Set([...(old.exclude_dishes ?? []), ...(next.exclude_dishes ?? [])]),
+          ];
+          if (limits.exclude_dishes.length > 20)
+            throw new Problem('CART_CONSTRAINT', 'Too many dish exclusions for this cart.');
+        }
         if (old.diet && next.diet) {
           const priority = ['nonveg', 'eggetarian', 'veg', 'jain'];
           limits.diet = priority.indexOf(old.diet) > priority.indexOf(next.diet) ? old.diet : next.diet;
@@ -273,10 +280,10 @@ export function commerce(db: Database, now = Date.now) {
         return resultingOrder({ ...row, cancelled: true }, now());
       });
     },
-    async orders(owner: string) {
+    async orders(owner: string, limit = 20, offset = 0) {
       const { rows } = await db.query<Order>(
-        'SELECT * FROM orders WHERE owner=$1 ORDER BY created DESC LIMIT 20',
-        [owner],
+        'SELECT * FROM orders WHERE owner=$1 ORDER BY created DESC, id DESC LIMIT $2 OFFSET $3',
+        [owner, limit, offset],
       );
       return rows.map((row) => resultingOrder(row, now()));
     },

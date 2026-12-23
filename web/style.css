@@ -413,3 +413,177 @@ summary {
     padding: 16px;
   }
 }
+
+.brand {
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.app-nav a {
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 650;
+  padding: 8px 13px;
+  border-radius: 9px;
+}
+.app-nav a:hover,
+.app-nav a[aria-current='page'] {
+  background: #edf0e5;
+  color: var(--green);
+}
+.account-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.profile-page {
+  max-width: 960px;
+  grid-template-columns: minmax(210px, 1fr) minmax(340px, 1.5fr);
+  align-items: start;
+}
+.profile-page .welcome {
+  background: transparent;
+  color: inherit;
+  padding: 18px 16px;
+}
+.profile-page .welcome h1,
+.page-heading h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.profile-page .welcome > span {
+  display: none;
+}
+.profile-page .welcome p,
+.page-heading p {
+  color: var(--muted);
+  margin: 8px 0 0;
+}
+.profile-tools {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.profile-orders-link {
+  color: var(--green);
+  font-weight: 650;
+  margin-top: 16px;
+  text-underline-offset: 4px;
+  align-self: flex-start;
+}
+.profile-tools label {
+  margin: 8px 0;
+}
+.orders-page {
+  max-width: 1024px;
+  margin: 0 auto;
+  padding: 30px clamp(14px, 4vw, 32px);
+}
+.page-heading,
+.order-card-header,
+.order-card-footer,
+.order-items li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.page-heading {
+  align-items: center;
+  margin-bottom: 22px;
+}
+.nav-action {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.order-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.order-card,
+.order-empty {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fffefa;
+}
+.order-card h2 {
+  font-size: 17px;
+  margin: 0 0 4px;
+}
+.order-card time,
+.order-card details {
+  font-size: 13px;
+  color: var(--muted);
+}
+.order-status {
+  flex-shrink: 0;
+  border-radius: 20px;
+  padding: 4px 9px;
+  background: #eaf1dc;
+  color: #25442b;
+  font-size: 13px;
+  font-weight: 700;
+}
+.order-status[data-state='CANCELLED'] {
+  background: #f8e8e4;
+  color: #7a3228;
+}
+.order-items {
+  margin: 15px 0;
+  padding: 12px 0;
+  list-style: none;
+  border-block: 1px solid var(--border);
+}
+.order-items li + li {
+  margin-top: 6px;
+}
+.order-items li span:last-child {
+  white-space: nowrap;
+}
+.order-pagination {
+  margin-top: 16px;
+  justify-content: center;
+}
+.order-history-link {
+  margin-left: 12px;
+  color: var(--green);
+  font-size: 13px;
+}
+@media (max-width: 680px) {
+  header {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-top: 9px;
+    padding-bottom: 7px;
+  }
+  .app-nav {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .app-nav a {
+    flex: 1;
+    text-align: center;
+    padding: 7px;
+  }
+  .account-nav > span {
+    display: none;
+  }
+  .profile-page,
+  .order-list {
+    grid-template-columns: 1fr;
+  }
+  .profile-page .welcome {
+    min-height: 0;
+  }
+  .page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

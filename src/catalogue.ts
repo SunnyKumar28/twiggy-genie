@@ -19,6 +19,20 @@ if (
 }
 
 type Dish = z.output<typeof dish>;
+export function dishIsExcluded(name: string, exclusions: string[] = []) {
+  const words = (value: string) =>
+    ' ' +
+    value
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim() +
+    ' ';
+  const normalized = words(name);
+  return exclusions.some((value) => {
+    const term = words(value);
+    return term.trim() !== '' && normalized.includes(term);
+  });
+}
 function allows(diet: Profile['diet'], item: Dish) {
   if (diet === 'jain') return item.veg_type === 'veg' && item.jain_friendly;
   if (diet === 'veg') return item.veg_type === 'veg';
@@ -29,6 +43,7 @@ export function safe(item: Dish, profile: Profile, limits: Constraints = {}) {
   return (
     allows(profile.diet, item) &&
     allows(limits.diet ?? 'nonveg', item) &&
+    !dishIsExcluded(item.name, limits.exclude_dishes) &&
     !item.allergens.some(
       (value) => profile.allergens.includes(value) || limits.allergens?.includes(value),
     )

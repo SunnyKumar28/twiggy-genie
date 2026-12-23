@@ -1,24 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { z } from 'zod';
-import type { Profile, cartResult, orderResult } from '../src/schema.ts';
+import type { Profile, cartResult } from '../src/schema.ts';
 import { VoiceInput } from './VoiceInput.tsx';
+import { OrderHistory, orderLabels, type Order } from './OrderHistory.tsx';
 import './style.css';
 
 type Cart = z.output<typeof cartResult>;
-type Order = z.output<typeof orderResult>;
 type Message = { role: 'user' | 'genie'; text: string };
 const initial: Profile = { city: 'Bengaluru', diet: 'veg', allergens: [], budget: 500, address: '' };
 const cities = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'] as const;
 const prompts = ['Something spicy under ₹300', 'A light Jain lunch', 'Show me South Indian dishes'];
-const labels: Record<string, string> = {
-  PLACED: 'Order placed',
-  ACCEPTED: 'Accepted',
-  PREPARING: 'Preparing',
-  OUT_FOR_DELIVERY: 'Out for delivery',
-  DELIVERED: 'Delivered',
-  CANCELLED: 'Cancelled',
-};
+const pages = { chat: 'Chat', orders: 'Orders', profile: 'Profile' } as const;
+type Page = keyof typeof pages;
+function currentPage(): Page {
+  const hash = window.location.hash.slice(1);
+  return Object.hasOwn(pages, hash) ? (hash as Page) : 'chat';
+}
 const currency = (value: number) => '₹' + value.toLocaleString('en-IN');
 async function api<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(url, {
@@ -109,7 +107,9 @@ function ProfileFields({ value, change }: { value: Profile; change: (p: Profile)
 function App() {
   const [profile, setProfile] = useState<Profile>();
   const [draft, setDraft] = useState(initial);
-  const [mode, setMode] = useState<'login' | 'signup' | 'profile'>('signup');
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('signup');
+  const [page, setPage] = useState(currentPage);
+  const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [key, setKey] = useState('');
@@ -127,10 +127,20 @@ function App() {
     { id: string; name: string; price: number; eta_minutes: number }[]
   >([]);
   const [order, setOrder] = useState<Order>();
-  const [settings, setSettings] = useState(false);
+  const editing = Boolean(profile) && page === 'profile';
+  const mode = editing ? 'profile' : authMode;
   const bottom = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
+  useEffect(() => {
+    const onNavigate = () => {
+      setPage(currentPage());
+      setError('');
+      setSaved(false);
+    };
+    window.addEventListener('hashchange', onNavigate);
+    return () => window.removeEventListener('hashchange', onNavigate);
+  }, []);
   useEffect(() => {
     api<{ profile: Profile }>('/api/profile')
       .then((data) => {
@@ -174,7 +184,7 @@ function App() {
             });
       setProfile(result.profile);
       setDraft(result.profile);
-      setSettings(false);
+      if (editing) setSaved(true);
       setQuote(undefined);
       setPending(false);
     } catch (problem) {
@@ -259,54 +269,57 @@ function App() {
   return (
     <>
       <header>
-        <div className="brand">
+        <a className="brand" href="#chat" aria-label="Twiggy Genie chat">
           <span className="mark" aria-hidden="true">
             ✦
           </span>
           <div>
             Twiggy <b>Genie</b>
           </div>
-        </div>
+        </a>
         {profile && (
-          <nav>
-            <span>{profile.city}</span>
-            <button
-              className="quiet"
-              onClick={() => {
-                setMode('profile');
-                setDraft(profile);
-                setSettings(!settings);
-                setError('');
-              }}
-            >
-              Profile
-            </button>
-            <button
-              className="quiet"
-              onClick={async () => {
-                try {
-                  await api('/api/logout', 'POST');
-                  location.reload();
-                } catch (problem) {
-                  setError((problem as Error).message);
-                }
-              }}
-            >
-              Sign out
-            </button>
-          </nav>
+          <>
+            <nav aria-label="Main navigation" className="app-nav">
+              {(Object.keys(pages) as Page[]).map((item) => (
+                <a key={item} href={'#' + item} aria-current={page === item ? 'page' : undefined}>
+                  {pages[item]}
+                </a>
+              ))}
+            </nav>
+            <div className="account-nav">
+              <span>{profile.city}</span>
+              <button
+                className="quiet"
+                onClick={async () => {
+                  try {
+                    await api('/api/logout', 'POST');
+                    location.reload();
+                  } catch (problem) {
+                    setError((problem as Error).message);
+                  }
+                }}
+              >
+                Sign out
+              </button>
+            </div>
+          </>
         )}
       </header>
-      {(!profile || settings) && (
-        <main className="account">
+      {(!profile || editing) && (
+        <main className={'account' + (editing ? ' profile-page' : '')}>
           <section className="welcome">
             <span aria-hidden="true">✦</span>
-            <h1>{profile ? 'Your preferences' : 'What sounds good today?'}</h1>
+            <h1>{profile ? 'Your profile' : 'What sounds good today?'}</h1>
             <p>
               {profile
-                ? 'Genie uses these on every order.'
+                ? 'Manage your delivery address and food preferences.'
                 : 'Tell Genie what you’re craving. It finds dishes that fit your diet, budget and delivery time.'}
             </p>
+            {editing && (
+              <a className="profile-orders-link" href="#orders">
+                View order history
+              </a>
+            )}
           </section>
           <form className="auth" onSubmit={auth}>
             <h2>
@@ -334,7 +347,15 @@ function App() {
                 </label>
               </>
             )}
-            {mode !== 'login' && <ProfileFields value={draft} change={setDraft} />}
+            {mode !== 'login' && (
+              <ProfileFields
+                value={draft}
+                change={(next) => {
+                  setDraft(next);
+                  setSaved(false);
+                }}
+              />
+            )}
             {error && (
               <p role="alert" className="error">
                 {error}
@@ -343,12 +364,17 @@ function App() {
             <button className="primary">
               {mode === 'signup' ? 'Create account' : mode === 'login' ? 'Sign in' : 'Save preferences'}
             </button>
+            {saved && (
+              <p className="muted" role="status">
+                Preferences saved.
+              </p>
+            )}
             {mode !== 'profile' && (
               <button
                 type="button"
                 className="quiet"
                 onClick={() => {
-                  setMode(mode === 'signup' ? 'login' : 'signup');
+                  setAuthMode(mode === 'signup' ? 'login' : 'signup');
                   setError('');
                 }}
               >
@@ -356,7 +382,8 @@ function App() {
               </button>
             )}
             {mode === 'profile' && (
-              <>
+              <details className="profile-tools">
+                <summary>Connect an MCP client</summary>
                 <button
                   type="button"
                   className="quiet"
@@ -390,12 +417,13 @@ function App() {
                 >
                   Revoke MCP tokens
                 </button>
-              </>
+              </details>
             )}
           </form>
         </main>
       )}
-      {profile && !settings && (
+      {profile && page === 'orders' && <OrderHistory />}
+      {profile && page === 'chat' && (
         <main className="layout">
           <section className="chat" aria-label="Genie chat">
             <div className="chat-body">
@@ -462,7 +490,10 @@ function App() {
               )}
               {order && (
                 <div className="tracking" aria-live="polite">
-                  <strong>{labels[order.status]}</strong>
+                  <strong>{orderLabels[order.status]}</strong>
+                  <a href="#orders" className="order-history-link">
+                    View orders
+                  </a>
                   <p>{order.quote.lines.map((line) => line.name).join(', ')}</p>
                   <small>Order {order.order_id.slice(0, 8)}</small>
                 </div>

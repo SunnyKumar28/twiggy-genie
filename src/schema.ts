@@ -43,6 +43,7 @@ export type Profile = z.output<typeof profile>;
 export const constraints = z.object({
   diet: diet.optional(),
   allergens: allergens.optional(),
+  exclude_dishes: z.array(z.string().trim().toLowerCase().min(2).max(80)).max(20).optional(),
   max_total: money.optional(),
   max_eta: z.number().int().positive().max(300).optional(),
 });

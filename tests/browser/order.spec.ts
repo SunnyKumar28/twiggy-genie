@@ -35,6 +35,18 @@ test('customer signs up, changes quantity, declines, confirms and sees live orde
   await send('Order is placed, so how much time it will take to deliver?');
   await expect(page.getByText(/Order #.*accepted.*minutes? remain/i)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Order preview' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Profile', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your profile' })).toBeVisible();
+  await page.getByRole('link', { name: 'Profile', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your profile' })).toBeVisible();
+  await page.getByRole('link', { name: 'Orders', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible();
+  await expect(page.locator('.order-card')).toHaveCount(1);
+  await expect(page.locator('.order-card')).toContainText(/2 × .*dosa/i);
+  await page.reload();
+  await expect(page.locator('.order-card')).toContainText(/2 × .*dosa/i);
+  await page.getByRole('link', { name: 'Chat', exact: true }).click();
+  await expect(composer).toBeVisible();
 });
 
 test('asking for roti keeps the chicken cards and never opens checkout', async ({ page }) => {

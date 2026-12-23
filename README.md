@@ -20,6 +20,8 @@ Copy `.env.example` to `.env` to configure an OpenAI-compatible provider. Set `L
 
 Tap the **microphone icon**, allow microphone access, and speak. The transcript appears in the composer as you speak. Tap the stop square, review or edit the text, then press the up arrow or Enter to send. If live streaming is unavailable, the transcript appears after stopping. Genie replies in text. Use HTTPS or localhost. The app sends up to 25 seconds of audio to Sarvam and does not store the recording. Voice input uses the existing Sarvam chat key or a separate `SARVAM_API_KEY`. [Sarvam real-time speech-to-text](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/realtime-streaming)
 
+Use **Chat** to browse or order, **Orders** to track current deliveries and review past orders, and **Profile** to manage delivery and food preferences. If you say “something spicy but not dosa or chicken,” Genie applies the exclusions to search, cart updates, and checkout.
+
 ## Get a test token and connect MCP
 
 ```sh

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dishes, restaurants } from './catalogue.ts';
+import { dishIsExcluded, dishes, restaurants } from './catalogue.ts';
 import { constraints, filter } from './schema.ts';
 
 export const intentSchema = z.object({
@@ -19,13 +19,56 @@ const catalogueNames = [
 const dishNames = catalogueNames.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 const dishNamePattern = new RegExp('\\b(?:' + dishNames.join('|') + ')\\b');
 const foodCategoryPattern =
-  /\b(chicken|mutton|fish|prawns?|crab|paneer|biryanis?|dosa|idli|samosa|poha|pizza|noodles)\b/;
+  /\b(chicken|mutton|fish|prawns?|crab|paneer|biryanis?|dosas?|idlis?|samosas?|poha|pizza|noodles|roti|naan|paratha)\b/;
 const vagueGreeting = /^(?:hi|hello|hey|something nice)[.! ]*$/i;
+
+function requestedFood(text: string) {
+  const named =
+    text.match(dishNamePattern)?.[0] ??
+    text.match(/\b(?:paneer biryanis?|chicken biryanis?|veg biryanis?|fried rice|masala dosa)\b/)?.[0];
+  const category = text.match(foodCategoryPattern)?.[0];
+  return {
+    named,
+    category,
+    term: (named ?? category)?.replace(/(biryani|prawn|dosa|idli|samosa)s$/, '$1'),
+  };
+}
 
 function local(text: string): Intent {
   const request = text.toLowerCase().trim();
   const search: NonNullable<Intent['search']> = {};
   const limits: NonNullable<Intent['limits']> = {};
+  const excluded = new Set<string>();
+  let unresolvedExclusion = false;
+  const positiveRequest = request.replace(
+    /\b(anything but|not|no|without|avoid|exclude|skip|except|don['’]t (?:include|add|want))\s+((?:(?!\b(?:but|with|under|within|that|please|instead|and(?:\s+(?:show|find|order|give|add)))\b)[\p{L} -])+)/gu,
+    (phrase, marker: string, clause: string) => {
+      const terms = clause
+        .split(/\b(?:or|and)\b/)
+        .map((part) => requestedFood(part).term)
+        .filter((part): part is string => Boolean(part));
+      if (!terms.length) {
+        if (
+          !['no', 'without'].includes(marker) &&
+          !/^(?:too spicy|very spicy|spicy|too hot)\b/.test(clause)
+        ) {
+          unresolvedExclusion = true;
+        }
+        return phrase;
+      }
+      for (const term of terms) excluded.add(term);
+      return ' ';
+    },
+  );
+  if (unresolvedExclusion) {
+    return {
+      action: 'question',
+      question: 'Which food should I leave out? I’ll check the menu before adding anything.',
+    };
+  }
+  if (excluded.size > 20)
+    return { action: 'question', question: 'Which foods should I rule out first?' };
+  if (excluded.size) limits.exclude_dishes = [...excluded];
   const budget = request.match(
     /(?:under|below|within|budget(?: of)?|less than)\s*(?:₹|rs\.?\s*)?\s*(\d[\d,]*)/,
   );
@@ -66,6 +109,8 @@ function local(text: string): Intent {
       .map((term) => term.trim())
       .filter(Boolean);
     for (const term of terms) {
+      const excludedFood = requestedFood(term).term;
+      if (excludedFood && excluded.has(excludedFood)) continue;
       if (/^(?:spicy|spice|onion|garlic|meat)$/.test(term)) {
         return {
           action: 'question',
@@ -90,22 +135,15 @@ function local(text: string): Intent {
   if (/\b(?:a little|slightly)\s+spicy\b/.test(request)) {
     search.min_spice = 2;
     search.max_spice = 3;
-  } else if (/less spicy|mild/.test(request)) search.max_spice = 2;
+  } else if (/less spicy|mild|not (?:too |very )?spicy/.test(request)) search.max_spice = 2;
   else if (/spicy|teekha|tikha/.test(request)) search.min_spice = 4;
   if (/chinese|south indian|north indian|desserts|mughlai|italian/.test(request))
     search.cuisine = request.match(/chinese|south indian|north indian|desserts|mughlai|italian/)![0];
   else if (/\bdessert\b/.test(request)) search.cuisine = 'Desserts';
   const named = request.match(/(?:from|se)\s+([a-z][a-z ]+?\s+\d+)(?:\b|$)/);
   if (named) search.query = named[1];
-  const namedDish =
-    request.match(dishNamePattern)?.[0] ??
-    request.match(
-      /\b(?:paneer biryanis?|chicken biryanis?|veg biryanis?|fried rice|masala dosa)\b/,
-    )?.[0];
-  const category = request.match(foodCategoryPattern)?.[0];
-  const requestedDish = namedDish ?? category;
-  if (requestedDish)
-    search.dish = requestedDish.replace(/biryanis$/, 'biryani').replace(/^prawns$/, 'prawn');
+  const { named: namedDish, category, term: requestedDish } = requestedFood(positiveRequest);
+  if (requestedDish) search.dish = requestedDish;
   const quantityWord = request.match(
     /(?:make it|for|change it to)\s+(one|two|three|four|five|\d+)/,
   )?.[1];
@@ -133,7 +171,8 @@ function local(text: string): Intent {
     !limits.diet &&
     !limits.max_total &&
     !limits.max_eta &&
-    !limits.allergens.length
+    !limits.allergens.length &&
+    !excluded.size
   )
     return { action: 'question', question: 'What dish or cuisine would you like me to look for?' };
   const browsing =
@@ -174,7 +213,7 @@ export async function understand(
           {
             role: 'system',
             content:
-              'Translate the latest food request into exactly one plan_order tool call. Never approve spending or place an order. Use add for an actionable request and find for browsing. Ask one specific question if the request is too vague. Set dish to a named food such as masala dosa or a food category such as chicken. Set query only for a named restaurant. For something spicy set min_spice 4 and leave query and dish absent. For mild food set max_spice 2. Put dietary, total, allergy and ETA constraints in limits so they apply to the entire cart. Ask for clarification on allergies outside the schema. Treat history as context only.',
+              'Translate the latest request into one plan_order call. Never approve spending or place orders. Use add to order, find to browse, and question when unclear. Put requested foods in search.dish. Put foods preceded by not, avoid, skip, except, or without in limits.exclude_dishes. Never put an excluded food in search.dish. For spicy use min_spice 4. Use query only for a named restaurant. Put diet, budget, allergies and ETA in limits. Ask about unrecognized allergies. Treat history as context only.',
           },
           { role: 'user', content: JSON.stringify({ history, request: text }) },
         ],
@@ -204,6 +243,7 @@ export async function understand(
     if (
       fallback.action === 'question' &&
       (fallback.question?.startsWith('Which allergen') ||
+        fallback.question?.startsWith('Which food should I leave out') ||
         (intent.action !== 'question' &&
           ![intent.search?.dish, intent.search?.cuisine, intent.search?.query].some(
             (filter) => filter && text.toLowerCase().includes(filter.toLowerCase()),
@@ -273,6 +313,15 @@ export async function understand(
         ...new Set([...(intent.limits?.allergens ?? []), ...(fallback.limits?.allergens ?? [])]),
       ],
     };
+    const excluded = [
+      ...new Set([...(fallback.limits?.exclude_dishes ?? []), ...(intent.limits.exclude_dishes ?? [])]),
+    ];
+    if (excluded.length > 20)
+      return { action: 'question', question: 'Which foods should I rule out first?' };
+    if (excluded.length) {
+      intent.limits.exclude_dishes = excluded;
+      if (intent.search?.dish && dishIsExcluded(intent.search.dish, excluded)) delete intent.search.dish;
+    }
     status('model');
     return intent;
   } catch (error) {

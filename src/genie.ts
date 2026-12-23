@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { connectMcp } from './mcp.ts';
 import { understand } from './intent.ts';
+import { dishIsExcluded } from './catalogue.ts';
 import {
   cartResult,
   orderResult,
@@ -98,6 +99,9 @@ export async function runGenie(options: {
     const cart = await view();
     emit('cart', cart);
     if (!cart.lines.length) return say('Your cart is empty. What would you like to order?');
+    if (cart.lines.some((line) => dishIsExcluded(line.name, state.limits.exclude_dishes))) {
+      return say('Your cart still contains a dish you asked to exclude. Remove it before checking out.');
+    }
     if (cart.status === 'over_budget' && approvedRevision === undefined) {
       state.pending = { kind: 'budget', cart };
       return say(
@@ -293,11 +297,25 @@ export async function runGenie(options: {
       ...incoming,
       allergens: [...new Set([...(previous.allergens ?? []), ...(incoming.allergens ?? [])])],
     };
+    const exclusions = [
+      ...new Set([...(previous.exclude_dishes ?? []), ...(incoming.exclude_dishes ?? [])]),
+    ];
+    if (exclusions.length > 20) {
+      state.limits = previous;
+      return say('That adds too many exclusions to this order. Which foods should I rule out first?');
+    }
+    if (exclusions.length) state.limits.exclude_dishes = exclusions;
     if (previous.max_total && incoming.max_total)
       state.limits.max_total = Math.min(previous.max_total, incoming.max_total);
     if (previous.max_eta && incoming.max_eta)
       state.limits.max_eta = Math.min(previous.max_eta, incoming.max_eta);
     const cart = await view();
+    if (intent.action === 'add' && cart.lines.some((line) => dishIsExcluded(line.name, exclusions))) {
+      emit('cart', cart);
+      return say(
+        'Your cart still contains a dish you asked to exclude. Remove it, then I can look for a match.',
+      );
+    }
     if (intent.action === 'quantity') {
       if (cart.lines.length !== 1) {
         emit('decision', { action: 'clarify' });

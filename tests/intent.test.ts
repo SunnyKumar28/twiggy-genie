@@ -86,6 +86,14 @@ test('explicit chicken survives a model plan that drops or substitutes the food'
   const exact = await understand('order Chettinad Chicken', '', () => {});
   assert.equal(exact.action, 'add');
   assert.equal(exact.search?.dish, 'chettinad chicken');
+  const excluded = await understand(
+    'I want to order something spicy but not dosa or chicken items.',
+    '',
+    () => {},
+  );
+  assert.equal(excluded.search?.dish, undefined);
+  assert.equal(excluded.search?.min_spice, 4);
+  assert.deepEqual(excluded.limits?.exclude_dishes, ['dosa', 'chicken']);
   const mild = await understand('suggest a little spicy chicken', '', () => {});
   assert.equal(mild.search?.min_spice, 2);
   assert.equal(mild.search?.max_spice, 3);

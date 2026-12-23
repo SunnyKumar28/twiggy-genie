@@ -72,6 +72,43 @@ test('Genie shows only spicy chicken and explains when the saved diet rules it o
   }
 });
 
+test('spoken exclusions survive search and cannot be bypassed by cart edits', async () => {
+  const minted = await fetch(base + '/api/eval/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ diet: 'nonveg', allergens: [], city: 'Bengaluru', budget: 700 }),
+  });
+  const { token } = await minted.json();
+  const client = await connectMcp(base + '/mcp', token);
+  try {
+    const response = await fetch(base + '/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ text: 'I want to order something spicy but not dosa or chicken items.' }),
+    });
+    assert.equal(response.status, 200);
+    const events = (await response.text())
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    const quote = events.find((row) => row.event === 'preview')?.data;
+    assert(quote?.lines.length);
+    for (const line of quote.lines) {
+      assert.doesNotMatch(line.name, /dosa|chicken/i);
+      assert(line.spice_level >= 4);
+    }
+    assert(!events.some((row) => row.event === 'order'));
+    const blocked = await client.callTool({
+      name: 'add_to_cart',
+      arguments: { dish_id: 'D0001', switch_restaurant: true },
+    });
+    assert.equal(blocked.isError, true);
+    assert.match(JSON.stringify(blocked.content), /CART_CONSTRAINT/);
+  } finally {
+    await client.close();
+  }
+});
+
 test('an unavailable side preserves the earlier choices and leaves the cart unchanged', async () => {
   const response = await fetch(base + '/api/eval/token', {
     method: 'POST',
