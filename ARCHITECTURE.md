@@ -28,6 +28,19 @@ Users get Argon2id password hashes, expiring session cookies and separately scop
 3. Checkout locks the same account row, checks the confirmation and revalidates the cart. A first placement call above ₹2,000 consumes the initial ID and issues a second challenge. The subsequent valid call inserts one order and clears the cart in a single transaction. Concurrent callers serialize on the account row.
 4. Genie keeps placement outside the model’s plan and requires a new explicit affirmative turn after each displayed approval. External MCP clients are responsible for asking their human. The server verifies valid tokens, ownership, versions, expiry and the two-stage sequence.
 
+## Data model and trade-offs
+
+| Table | Purpose |
+| --- | --- |
+| `accounts` | Identity, password hash, profile JSONB, cart JSONB, and a revision advanced by edits |
+| `credentials` | Digested browser session and MCP tokens with owner, kind, and expiry |
+| `confirmations` | Digested single-use challenges bound to the owner, cart revision, quote digest, and approval stage |
+| `orders` | Owned order records with the original quote, timestamp, and cancellation flag |
+
+JSONB keeps a small cart and its restrictions together under one account row lock. Full orders retain a snapshot of the approved prices and address. A larger catalogue or payment system would benefit from normalized line items, stock reservations, and a dedicated order event log.
+
+The stateless MCP transport authenticates each request independently. The web conversation state is in memory, so this deployment runs one server instance and may ask for a fresh preview after a restart. A shared session store would support multiple instances. The delivery timer and estimates are simulated and depend on catalogue data and a straight-line travel estimate.
+
 ## Catalogue and delivery
 
 Diet and allergen rules derive from structured catalogue fields. A request can further restrict the saved diet and allergens. Search checks constraints against individual dishes. The explicit spending cap applies to the full cart. One restaurant serves each cart. A restaurant switch requires an explicit flag.
